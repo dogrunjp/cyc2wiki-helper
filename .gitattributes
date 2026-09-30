@@ -1,0 +1,8 @@
+# Normalise text files; keep the container entrypoint LF-only regardless of the
+# committer's autocrlf setting (a CRLF shebang would not run inside the image).
+* text=auto
+docker/cyc2wiki text eol=lf
+docker/Dockerfile text eol=lf
+*.py text eol=lf
+*.java text eol=lf
+*.sh text eol=lf

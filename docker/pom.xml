@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Dependency manifest only: used at image build time to pull libGPML and its
+  transitive jars from Maven Central (mvn dependency:copy-dependencies).
+  The two Java tools are compiled with plain javac against that jar set.
+
+  Exclusions:
+    mysql-connector-j  GPL-2.0 JDBC driver pulled in via BridgeDb's RDB module;
+                       never used by GPML read/write/validate. Excluded so the
+                       image ships no GPL (non-AGPL) component.
+    junit              test-scope leak of libGPML's POM; not needed at runtime.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>local</groupId>
+  <artifactId>cyc2wiki-java-tools</artifactId>
+  <version>1.0</version>
+  <packaging>jar</packaging>
+
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <libgpml.version>4.0.3</libgpml.version>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.pathvisio</groupId>
+      <artifactId>org.pathvisio.libgpml</artifactId>
+      <version>${libgpml.version}</version>
+      <exclusions>
+        <exclusion>
+          <groupId>com.mysql</groupId>
+          <artifactId>mysql-connector-j</artifactId>
+        </exclusion>
+        <exclusion>
+          <groupId>junit</groupId>
+          <artifactId>junit</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+  </dependencies>
+</project>

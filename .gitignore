@@ -1,0 +1,13 @@
+# PMN / PlantCyc data and everything generated from it must never be committed:
+# the flat files are licensed data, and the outputs are derived data.
+data/
+out/
+*.dat
+*.gpml
+*.png
+*.svg
+
+# local clutter
+__pycache__/
+*.pyc
+.DS_Store

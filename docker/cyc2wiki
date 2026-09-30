@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+# cyc2wiki — container entrypoint for the PlantCyc -> GPML -> re-layout pipeline.
+#
+# Sub-commands (all paths are container paths; mount host dirs with -v):
+#   run       <data_dir> <out_root> [opts]   build -> layout -> validate, in one go
+#   build     <data_dir> <out_dir>  [opts]   stage 1: .dat -> GPML2021 (upstream Cyc_to_wiki)
+#   layout    <data_dir> <gpml2021_individual_pathways_dir> <out_dir> [opts]
+#                                            stage 3: re-laid-out GPML2013a
+#   validate  <dir>                          libGPML XSD validation of every *.gpml under <dir>
+#   downgrade <in(.gpml|dir)> <out(.gpml|dir)>
+#                                            optional: GPML2021 -> GPML2013a (PathVisio 3.x)
+#   dbinfo    <data_dir>                     which PGDB is this? (name, version, organism from the header)
+#   info                                     image provenance (upstream SHA, libGPML version)
+#   help
+set -euo pipefail
+
+HOME_DIR="${CYC2WIKI_HOME:-/opt/cyc2wiki}"
+CLONE="$HOME_DIR/Cyc_to_wiki"
+POC="$HOME_DIR/poc"
+JCP="$HOME_DIR/java/classes:$HOME_DIR/java/libs/*"
+
+usage() {
+  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+  cat <<'EOF'
+
+Arguments
+  <data_dir>   the PGDB's data/ directory (holds pathways.dat, reactions.dat, ...)
+  <out_root>   where results are written (gpml2021/, layout/, logs/, RUN_INFO.txt)
+
+Options
+  run:      --db-version V        release version of THIS PGDB (e.g. 18.0.2 for AraCyc 18.0.2);
+                                  default: the Version in the pathways.dat header
+            --organism "Name"     species name written into every re-laid-out GPML
+                                  (e.g. "Arabidopsis thaliana"); default: keep the source
+                                  value, typically "Viridiplantae"
+            --include-reactions   also emit one GPML2021 per stand-alone reaction (stage 1)
+            --limit N             re-lay out only the first N pathways (smoke test)
+            --png                 also rasterise each re-laid-out pathway to PNG (slow)
+            --allow-mismatch      accept a --db-version / --organism that contradicts the
+                                  pathways.dat header (otherwise the run stops before stage 1)
+  build:    any Cyc_to_wiki build_pathways.py flag (--include-reactions, --db-version V,
+            --pathway-id ID, ...) plus --allow-mismatch. Output goes directly into <out_dir>.
+  layout:   --organism, --db-version, --limit, --png, --allow-mismatch as above.
+
+Output of `run <data_dir> <out_root>`
+  <out_root>/gpml2021/individual_pathways/*.gpml      stage-1 output (annotation donor)
+  <out_root>/layout/<PWY>.layered.gpml                deliverable (GPML2013a)
+  <out_root>/layout/SUMMARY.tsv, NOTICE.txt           per-pathway status; PMN attribution
+  <out_root>/logs/*.log, <out_root>/RUN_INFO.txt      provenance
+
+Mount the PGDB flat files read-only and run as your own UID so outputs are yours:
+  docker run --rm --user "$(id -u):$(id -g)" -v <pgdb>/data:/data:ro -v "$PWD/out:/out" \
+      cyc2wiki-helper run /data /out --db-version 9.0.0
+EOF
+}
+
+die() { echo "cyc2wiki: $*" >&2; exit 2; }
+
+need_data_dir() {
+  [[ -f "$1/pathways.dat" ]] || die "no pathways.dat in data dir: $1"
+}
+
+BATCH() { python3 "$POC/layered_layout/batch_layout.py" "$@"; }
+
+# one field (db | version | organism | filename) of the pathways.dat header
+hdr_field() { BATCH "$1" --db-info | sed -n "s/^$2=//p"; }
+
+# Stop early when the requested labels contradict what the data says it is.
+# usage: preflight <data_dir> [--db-version V] [--organism O] [--allow-mismatch]
+preflight() {
+  BATCH "$@" --preflight || die "arguments do not match the input data (see above)"
+}
+
+cmd_info() {
+  cat "$HOME_DIR/IMAGE_INFO"
+  echo "python=$(python3 --version 2>&1 | awk '{print $2}')"
+  echo "java=$(java -version 2>&1 | head -1 | sed 's/.*"\(.*\)".*/\1/')"
+  echo "upstream_git_head=$(git -C "$CLONE" rev-parse HEAD 2>/dev/null || echo unavailable)"
+  echo "licenses=$HOME_DIR/NOTICE.md"
+}
+
+# stage 1 — upstream converter, via the external guard (empty regulation.dat safe).
+cmd_build() {
+  [[ $# -ge 2 ]] || die "usage: build <data_dir> <out_dir> [build_pathways.py flags]"
+  local data="$1" out="$2"; shift 2
+  need_data_dir "$data"
+  # --allow-mismatch is ours (not an upstream flag); --db-version is checked, then forwarded.
+  local -a fwd=() pf=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --allow-mismatch) pf+=("$1"); shift ;;
+      --db-version)     [[ $# -ge 2 ]] || die "--db-version needs a value"
+                        pf+=("$1" "$2"); fwd+=("$1" "$2"); shift 2 ;;
+      *)                fwd+=("$1"); shift ;;
+    esac
+  done
+  preflight "$data" "${pf[@]+"${pf[@]}"}"
+  mkdir -p "$out"
+  python3 "$POC/tools/build_pathways_guarded.py" "$data" "$out" --no-timestamp-subdir \
+      "${fwd[@]+"${fwd[@]}"}"
+}
+
+# stage 3 — layered/ring re-layout, inheriting annotations from the stage-1 GPML.
+cmd_layout() {
+  [[ $# -ge 3 ]] || die "usage: layout <data_dir> <gpml2021_individual_pathways_dir> <out_dir> [--organism X] [--db-version V] [--limit N] [--png] [--allow-mismatch]"
+  local data="$1" donor="$2" out="$3"; shift 3
+  need_data_dir "$data"
+  [[ -d "$donor" ]] || die "annotation donor dir not found: $donor"
+  mkdir -p "$out"
+  BATCH "$data" "$out" --prod-dir "$donor" "$@"
+}
+
+# XSD-validate every *.gpml under a directory; exit 1 unless TOTAL>0 and FAIL=0.
+cmd_validate() {
+  [[ $# -eq 1 ]] || die "usage: validate <dir>"
+  [[ -d "$1" ]] || die "not a directory: $1"
+  local report
+  report="$(java -cp "$JCP" ValidateGpmlDir "$1")"
+  echo "$report"
+  grep -Eq '^XSD VALIDATION: TOTAL=[1-9][0-9]* PASS=[0-9]+ FAIL=0$' <<<"$report"
+}
+
+cmd_downgrade() {
+  [[ $# -eq 2 ]] || die "usage: downgrade <in(.gpml|dir)> <out(.gpml|dir)>"
+  exec java -cp "$JCP" Convert2013a "$1" "$2"
+}
+
+cmd_run() {
+  [[ $# -ge 2 ]] || die "usage: run <data_dir> <out_root> [--db-version V] [--organism X] [--include-reactions] [--limit N] [--png] [--allow-mismatch]"
+  local data="$1" out="$2"; shift 2
+  need_data_dir "$data"
+  local version="" organism="" allow=""
+  local -a build_args=() layout_args=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --db-version)        [[ $# -ge 2 ]] || die "--db-version needs a value"; version="$2"; shift 2 ;;
+      --organism)          [[ $# -ge 2 ]] || die "--organism needs a value";   organism="$2"; shift 2 ;;
+      --allow-mismatch)    allow=1; shift ;;
+      --include-reactions) build_args+=("$1"); shift ;;
+      --limit)             [[ $# -ge 2 ]] || die "--limit needs a value"; layout_args+=("$1" "$2"); shift 2 ;;
+      --png)               layout_args+=("$1"); shift ;;
+      *) die "run: unknown option $1" ;;
+    esac
+  done
+
+  # Identify the PGDB from its own header and refuse labels that contradict it.
+  local -a pf=()
+  [[ -n "$version" ]]  && pf+=(--db-version "$version")
+  [[ -n "$organism" ]] && pf+=(--organism "$organism")
+  [[ -n "$allow" ]]    && pf+=(--allow-mismatch)
+  echo "==> [0/3] preflight: check arguments against the pathways.dat header"
+  preflight "$data" "${pf[@]+"${pf[@]}"}"
+  local hdr_db hdr_version hdr_organism
+  hdr_db="$(hdr_field "$data" db)"
+  hdr_version="$(hdr_field "$data" version)"
+  hdr_organism="$(hdr_field "$data" organism)"
+  if [[ -z "$version" ]]; then
+    version="$hdr_version"
+    [[ -n "$version" ]] && echo "    --db-version not given; using header version $version"
+  fi
+  if [[ -n "$version" ]]; then
+    build_args+=(--db-version "$version"); layout_args+=(--db-version "$version")
+  fi
+  [[ -n "$organism" ]] && layout_args+=(--organism "$organism")
+  if [[ -n "$allow" ]]; then
+    build_args+=(--allow-mismatch); layout_args+=(--allow-mismatch)
+  fi
+
+  local g21="$out/gpml2021" lay="$out/layout" logs="$out/logs"
+  mkdir -p "$g21" "$lay" "$logs"
+  local t0; t0=$(date +%s)
+
+  echo "==> [1/3] build: .dat -> GPML2021  ($g21)"
+  cmd_build "$data" "$g21" "${build_args[@]+"${build_args[@]}"}" 2>&1 | tee "$logs/01-build.log"
+  [[ ${PIPESTATUS[0]} -eq 0 ]] || die "stage 1 (build) failed — see $logs/01-build.log"
+  local donor="$g21/individual_pathways"
+  [[ -d "$donor" ]] || die "stage 1 produced no individual_pathways/ under $g21"
+
+  echo "==> [2/3] layout: re-lay out every pathway  ($lay)"
+  cmd_layout "$data" "$donor" "$lay" "${layout_args[@]+"${layout_args[@]}"}" 2>&1 | tee "$logs/02-layout.log"
+  [[ ${PIPESTATUS[0]} -eq 0 ]] || die "stage 3 (layout) failed — see $logs/02-layout.log"
+
+  echo "==> [3/3] validate: libGPML XSD check of $lay"
+  local vstatus=0
+  cmd_validate "$lay" 2>&1 | tee "$logs/03-validate.log" || vstatus=$?
+  [[ ${PIPESTATUS[0]} -eq 0 ]] || vstatus=1
+
+  {
+    echo "run_finished:    $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "elapsed_seconds: $(( $(date +%s) - t0 ))"
+    echo "data_dir:        $data"
+    echo "--- source PGDB (from the pathways.dat header) ---"
+    echo "source_db:       ${hdr_db:-unknown}"
+    echo "header_version:  ${hdr_version:-none}"
+    echo "header_organism: ${hdr_organism:-none}"
+    echo "--- labels applied ---"
+    echo "db_version:      ${version:-none}"
+    echo "organism_tag:    ${organism:-(source value kept)}"
+    echo "allow_mismatch:  $([[ -n "$allow" ]] && echo yes || echo no)"
+    echo "build_args:      ${build_args[*]:-}"
+    echo "layout_args:     ${layout_args[*]:-}"
+    echo "validation:      $([[ $vstatus -eq 0 ]] && echo PASS || echo FAIL)"
+    echo "--- image ---"
+    cmd_info
+    echo "--- licensing ---"
+    echo "Emitted GPML is a modified copy of the PMN database (see layout/NOTICE.txt)."
+    echo "Stage-1 converter: Cyc_to_wiki, AGPL-3.0 (licenses/AGPL-3.0.txt in the image)."
+  } > "$out/RUN_INFO.txt"
+
+  echo "==> done in $(( $(date +%s) - t0 ))s; validation: $([[ $vstatus -eq 0 ]] && echo PASS || echo FAIL); see $out/RUN_INFO.txt"
+  return "$vstatus"
+}
+
+case "${1:-help}" in
+  run)       shift; cmd_run "$@" ;;
+  build)     shift; cmd_build "$@" ;;
+  layout)    shift; cmd_layout "$@" ;;
+  validate)  shift; cmd_validate "$@" ;;
+  downgrade) shift; cmd_downgrade "$@" ;;
+  dbinfo)    shift; [[ $# -eq 1 ]] || die "usage: dbinfo <data_dir>"; need_data_dir "$1"; BATCH "$1" --db-info ;;
+  info)      cmd_info ;;
+  help|-h|--help) usage ;;
+  *) die "unknown command: $1 (try: cyc2wiki help)" ;;
+esac
