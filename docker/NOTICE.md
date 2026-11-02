@@ -34,10 +34,8 @@ licence is the project licence (section 3), which must be AGPL-compatible
 Dockerfile. The layout engine is standalone: it reads `.dat` and GPML *files*
 only and imports nothing from `Cyc_to_wiki`, so it is not a derivative of the
 AGPL code.
-Licence: **not yet declared** — the project owners will assign one (see the
-repository `README.md`). Until a `LICENSE` file is added, treat this code as
-all-rights-reserved: use within the receiving project is intended, redistribution
-is not yet granted.
+Licence: **MIT** — Copyright (c) 2026 Naoya Oec. The full text is in the
+repository `LICENSE`, also included at `/opt/cyc2wiki/LICENSE` in the image.
 
 ## 4. Java libraries (validation and optional downgrade)
 

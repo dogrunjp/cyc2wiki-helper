@@ -3,6 +3,7 @@
 # image needs: the docker/ definition and the pipeline code under poc/.
 *
 !docker/
+!LICENSE
 !poc/tools/build_pathways_guarded.py
 !poc/layered_layout/batch_layout.py
 !poc/layered_layout/layered_layout_cofarc_poc.py

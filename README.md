@@ -69,3 +69,9 @@ layout are in [docker/README.md](docker/README.md).
 The upstream converter `Cyc_to_wiki` is **not** in this repository: the Dockerfile
 clones it from GitHub at a pinned commit during the image build. No PMN data is
 included either; obtain PGDB flat files from PMN under their licence.
+
+## License
+
+This project's code is licensed under the [MIT License](LICENSE).
+Copyright (c) 2026 Naoya Oec. Third-party software and PMN data retain their
+respective licences; see [docker/NOTICE.md](docker/NOTICE.md).

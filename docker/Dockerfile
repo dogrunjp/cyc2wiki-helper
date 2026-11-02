@@ -92,6 +92,7 @@ COPY poc/layered_layout/batch_layout.py \
      poc/layered_layout/
 COPY docker/licenses/ licenses/
 COPY docker/NOTICE.md NOTICE.md
+COPY LICENSE LICENSE
 COPY docker/cyc2wiki /usr/local/bin/cyc2wiki
 # strip CR in case the source was checked out with CRLF line endings (Windows git
 # autocrlf); a CRLF shebang would make the entrypoint unrunnable in the container

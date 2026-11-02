@@ -66,3 +66,9 @@ docker run --rm --user "$(id -u):$(id -g)" \
 上流の変換ツール `Cyc_to_wiki` はこのリポジトリに**含まれません**。イメージのビルド時に
 GitHub から固定コミットで clone します。PMN のデータも含まれないので、PGDB のフラット
 ファイルは PMN のライセンスに従って各自で入手してください。
+
+## ライセンス
+
+本プロジェクトのコードは [MIT ライセンス](LICENSE) で提供します。
+Copyright (c) 2026 Naoya Oec。第三者ソフトウェアおよび PMN データにはそれぞれの
+ライセンスが適用されます。詳細は [docker/NOTICE.md](docker/NOTICE.md) を参照してください。
