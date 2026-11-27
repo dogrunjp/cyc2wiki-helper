@@ -3,7 +3,7 @@
 日本語版: [README.ja.md](README.ja.md)
 
 A tool that turns metabolic pathway databases (PGDBs), such as those distributed
-by PlantCyc and BioCyc, into **laid-out pathway diagrams in GPML 2013a that open
+by PlantCyc, into **laid-out pathway diagrams in GPML 2013a that open
 directly in QPX and PathVisio 3**, with **a single Docker command**.
 
 ## What it does

@@ -1,6 +1,6 @@
 # cyc2wiki-helper
 
-PlantCyc や BioCyc などで配布されている代謝パスウェイデータベース (PGDB) から、**QPX や PathVisio 3 でそのまま開ける
+PlantCycで配布されている代謝パスウェイデータベース (PGDB) から、**QPX や PathVisio 3 でそのまま開ける
 レイアウト済みのパスウェイダイアグラム (GPML 2013a)** を、**Docker コマンド 1 つ**で生成するツールです。
 
 ## このツールがすること
